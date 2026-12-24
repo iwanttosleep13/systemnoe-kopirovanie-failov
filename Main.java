@@ -1,53 +1,57 @@
 import java.io.*;
 
 public class Main {
-    static void copy(String source, String target) throws IOException {
-        if (new File(source).getCanonicalFile().equals(new File(target).getCanonicalFile())) {
+    static void copy(String from, String to) throws IOException {
+        if (new File(from).getCanonicalFile().equals(new File(to).getCanonicalFile())) {
             throw new IOException("один и тот же файл");
         }
-        try (InputStream in = new FileInputStream(source);
-             OutputStream out = new FileOutputStream(target)) {
+        try (FileInputStream in = new FileInputStream(from);
+             FileOutputStream out = new FileOutputStream(to)) {
             byte[] buffer = new byte[8192];
-            int length;
-            // читаем кусок файла и сразу записываем его
-            while ((length = in.read(buffer)) != -1) {
-                out.write(buffer, 0, length);
-            }
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
         }
     }
 
-    static Thread worker(String source, String target) {
-        return new Thread(() -> {
+    static class CopyThread extends Thread {
+        String file;
+        CopyThread(String file) { this.file = file; }
+        public void run() {
             try {
-                copy(source, target);
-                System.out.println("скопирован " + source);
+                copy(file, file + ".parallel");
             } catch (IOException e) {
-                System.out.println("ошибка " + source + ": " + e.getMessage());
+                System.out.println("ошибка: " + e.getMessage());
             }
-        });
+        }
     }
 
-    public static void main(String[] args) throws InterruptedException {
-        if (args.length != 2) {
-            System.out.println("укажи два исходных файла");
-            return;
+    public static void main(String[] args) throws Exception {
+        String first = "text1.txt", second = "text2.txt";
+        if (args.length == 2) {
+            first = args[0];
+            second = args[1];
+        } else {
+            // создаём файлы для примера, если их ещё нет
+            for (String file : new String[]{first, second}) {
+                if (!new File(file).exists()) {
+                    try (PrintWriter out = new PrintWriter(file)) {
+                        for (int i = 0; i < 200000; i++) out.println("строка " + i);
+                    }
+                }
+            }
         }
-        try {
-            long start = System.nanoTime();
-            copy(args[0], args[0] + ".seq");
-            copy(args[1], args[1] + ".seq");
-            System.out.println("последовательно: " + (System.nanoTime() - start) / 1000 + " мкс");
+        long start = System.nanoTime();
+        copy(first, first + ".seq");
+        copy(second, second + ".seq");
+        System.out.println("последовательно: " + (System.nanoTime() - start) / 1000 + " мкс");
 
-            start = System.nanoTime();
-            Thread first = worker(args[0], args[0] + ".parallel");
-            Thread second = worker(args[1], args[1] + ".parallel");
-            first.start();
-            second.start();
-            first.join();
-            second.join();
-            System.out.println("параллельно: " + (System.nanoTime() - start) / 1000 + " мкс");
-        } catch (IOException e) {
-            System.out.println("ошибка: " + e.getMessage());
-        }
+        start = System.nanoTime();
+        CopyThread t1 = new CopyThread(first);
+        CopyThread t2 = new CopyThread(second);
+        t1.start();
+        t2.start();
+        t1.join();
+        t2.join();
+        System.out.println("параллельно: " + (System.nanoTime() - start) / 1000 + " мкс");
     }
 }
